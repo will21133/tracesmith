@@ -104,11 +104,11 @@ test('an assistant digitizes a curve and a scatter series accurately', async () 
   assert.equal(markers.data.dataset.points, 8);
 
   const data = { data: table((await call('get_data', { project_id: id })).text) };
-  const decay = data.data.find((d: any) => d.dataset === 'Decay').points as [number, number][];
+  const decay = data.data.find((d: any) => d.dataset === 'Decay')!.points as [number, number][];
   assert.ok(decay.length > 100);
   const worst = Math.max(...decay.map(([x, y]) => Math.abs(y - f(x))));
   assert.ok(worst < 0.5, `curve error ${worst} (1 % of the 0–50 range)`);
-  const pts = data.data.find((d: any) => d.dataset === 'Points').points as [number, number][];
+  const pts = data.data.find((d: any) => d.dataset === 'Points')!.points as [number, number][];
   for (const [x, y] of scatter) assert.ok(pts.some(([a, b]) => Math.abs(a - x) < 0.05 && Math.abs(b - y) < 0.15), `point ${x},${y}`);
 
   const view = await call('view', { project_id: id, crop: { x: 0, y: 380, w: 200, h: 120 } });

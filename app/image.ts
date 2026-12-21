@@ -1,13 +1,14 @@
 // Decode PNG and JPEG files to RGBA, and draw an overlay (calibration and points)
 // for the MCP server, which returns it so an AI assistant can check its work.
-import { createRequire } from 'node:module';
+// Static imports so the desktop bundle includes these packages
+import pngjs from 'pngjs';
+import jpegJs from 'jpeg-js';
 import { UserError, type Project } from '../core/model.ts';
 import { mapper } from '../core/calibrate.ts';
 import { hexToRgb, type RGBA } from '../core/extract.ts';
 
-const require = createRequire(import.meta.url);
-const { PNG } = require('pngjs') as typeof import('pngjs');
-const jpeg = require('jpeg-js') as { decode: (b: Buffer, o: object) => { width: number; height: number; data: Uint8Array } };
+const { PNG } = pngjs;
+const jpeg = jpegJs as unknown as { decode: (b: Buffer, o: object) => { width: number; height: number; data: Uint8Array } };
 
 export const MAX_PIXELS = 60_000_000;
 
