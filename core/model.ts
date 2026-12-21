@@ -63,6 +63,8 @@ export const projectSchema = z.object({
   source: z.string().max(1000).default(''),
   image: imageSchema.nullable(),
   calibration: calibrationSchema.nullable(),
+  /** Axis titles with units, used as CSV column headers */
+  axes: z.object({ x: z.string().max(200).default(''), y: z.string().max(200).default('') }).default({ x: '', y: '' }),
   datasets: z.array(datasetSchema).max(100),
 });
 
@@ -82,7 +84,7 @@ export function newId(prefix: string): string {
 }
 
 export function emptyProject(name = 'Untitled'): Project {
-  return { format: 'tracesmith', version: 1, name, source: '', image: null, calibration: null, datasets: [] };
+  return { format: 'tracesmith', version: 1, name, source: '', image: null, calibration: null, axes: { x: '', y: '' }, datasets: [] };
 }
 
 export function parseProject(v: unknown): Project {

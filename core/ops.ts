@@ -51,12 +51,14 @@ export function toCsv(p: Project, ids: string[] | null, layout: 'pairs' | 'long'
   if (!sets.length) throw new UserError('There are no datasets to export.', '没有可以导出的数据集。');
   const prec = precisionFor(p);
   const vals = sets.map((d) => values(p, d, sort));
+  const xh = p.axes?.x.trim() || 'x';
+  const yh = p.axes?.y.trim() || 'y';
   if (layout === 'long') {
-    const lines = ['dataset,x,y'];
+    const lines = [['dataset', xh, yh].map(csvCell).join(',')];
     sets.forEach((d, i) => vals[i].forEach((v) => lines.push(`${csvCell(d.name)},${fmt(v.x, prec.x)},${fmt(v.y, prec.y)}`)));
     return lines.join('\n') + '\n';
   }
-  const head = sets.flatMap((d) => [csvCell(`${d.name} x`), csvCell(`${d.name} y`)]).join(',');
+  const head = sets.flatMap((d) => [csvCell(`${d.name} ${xh}`), csvCell(`${d.name} ${yh}`)]).join(',');
   const n = Math.max(...vals.map((v) => v.length));
   const lines = [head];
   for (let r = 0; r < n; r++) lines.push(vals.map((v) => (v[r] ? `${fmt(v[r].x, prec.x)},${fmt(v[r].y, prec.y)}` : ',')).join(','));

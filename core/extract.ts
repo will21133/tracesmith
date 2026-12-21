@@ -97,6 +97,7 @@ export function dominantColors(img: RGBA, max = 8, region?: Rect | null): ColorC
   }
   const total = merged.reduce((s, c) => s + c.n, 0) || 1;
   return merged
+    .sort((a, b) => b.n - a.n)
     .filter((c) => c.n / total > 0.002)
     .slice(0, max)
     .map((c) => {
@@ -131,8 +132,28 @@ const isDark = (img: RGBA, x: number, y: number) => {
 export function detectAxes(img: RGBA): AxisGuess | null {
   const W = img.width;
   const H = img.height;
+  // An axis is a thin line: a few pixels away on both sides it is not dark. This rejects
+  // the black borders and filled corners of scanned or rotated images.
+  const thinH = (y: number, x0: number, len: number) => {
+    let thick = 0;
+    let n = 0;
+    for (let x = x0; x < x0 + len; x += Math.max(1, Math.floor(len / 24))) {
+      n++;
+      if (y - 4 < 0 || y + 4 >= H || (isDark(img, x, y - 4) && isDark(img, x, y + 4))) thick++;
+    }
+    return thick <= n * 0.3;
+  };
+  const thinV = (x: number, y0: number, len: number) => {
+    let thick = 0;
+    let n = 0;
+    for (let y = y0; y < y0 + len; y += Math.max(1, Math.floor(len / 24))) {
+      n++;
+      if (x - 4 < 0 || x + 4 >= W || (isDark(img, x - 4, y) && isDark(img, x + 4, y))) thick++;
+    }
+    return thick <= n * 0.3;
+  };
   let best = { y: -1, len: 0, x0: 0 };
-  for (let y = Math.floor(H * 0.3); y < H; y++) {
+  for (let y = Math.floor(H * 0.3); y < H - 2; y++) {
     let run = 0;
     let start = 0;
     for (let x = 0; x <= W; x++) {
@@ -140,13 +161,13 @@ export function detectAxes(img: RGBA): AxisGuess | null {
         if (!run) start = x;
         run++;
       } else {
-        if (run > best.len || (run >= best.len * 0.98 && y > best.y && run > 0 && Math.abs(run - best.len) < 3)) best = { y, len: run, x0: start };
+        if ((run > best.len || (run >= best.len * 0.98 && y > best.y && run > 0 && Math.abs(run - best.len) < 3)) && run >= W * 0.25 && thinH(y, start, run)) best = { y, len: run, x0: start };
         run = 0;
       }
     }
   }
   let bestV = { x: -1, len: 0, y0: 0 };
-  for (let x = 0; x < Math.floor(W * 0.7); x++) {
+  for (let x = 2; x < Math.floor(W * 0.7); x++) {
     let run = 0;
     let start = 0;
     for (let y = 0; y <= H; y++) {
@@ -154,12 +175,14 @@ export function detectAxes(img: RGBA): AxisGuess | null {
         if (!run) start = y;
         run++;
       } else {
-        if (run > bestV.len || (run >= bestV.len * 0.98 && x < bestV.x && Math.abs(run - bestV.len) < 3)) bestV = { x, len: run, y0: start };
+        if ((run > bestV.len || (run >= bestV.len * 0.98 && x < bestV.x && Math.abs(run - bestV.len) < 3)) && run >= H * 0.25 && thinV(x, start, run)) bestV = { x, len: run, y0: start };
         run = 0;
       }
     }
   }
   if (best.len < W * 0.25 || bestV.len < H * 0.25) return null;
+  // The two lines should meet (or nearly) at the bottom-left corner of the plot
+  if (Math.abs(bestV.y0 + bestV.len - best.y) > Math.max(12, H * 0.04) || Math.abs(best.x0 - bestV.x) > Math.max(12, W * 0.04)) return null;
   const xAxisY = best.y;
   const yAxisX = bestV.x;
   const plot = { x: yAxisX, y: bestV.y0, w: best.x0 + best.len - yAxisX, h: xAxisY - bestV.y0 };
@@ -242,12 +265,68 @@ export function extractCurve(img: RGBA, hex: string, tol: number, step = 5, regi
 }
 
 /** Centroids of blobs of one colour (scatter markers). */
-export function extractMarkers(img: RGBA, hex: string, tol: number, region?: Rect | null, minArea = 4, maxArea = 4000): { px: number; py: number }[] {
+export interface MarkerResult {
+  points: { px: number; py: number }[];
+  /** Markers with a text label just to their right: probably legend entries, not data */
+  legend: { px: number; py: number }[];
+}
+
+/** Centroids of blobs of one colour (scatter markers); legend symbols are reported apart. */
+export function findMarkers(img: RGBA, hex: string, tol: number, region?: Rect | null, minArea = 4, maxArea = 4000): MarkerResult {
   const r = clampRect(img, region);
+  const blobs = markerBlobs(img, hex, tol, r, minArea, maxArea);
+  const points: MarkerResult['points'] = [];
+  const legend: MarkerResult['legend'] = [];
+  for (const b of blobs) (labelledOnRight(img, b) ? legend : points).push({ px: b.px, py: b.py });
+  return { points, legend };
+}
+
+/** A text label starts a few pixels to the right of the blob, after a clear gap, as in a legend. */
+function labelledOnRight(img: RGBA, b: Blob): boolean {
+  const W = img.width;
+  const H = img.height;
+  const y0 = Math.max(0, b.y0 - 2);
+  const y1 = Math.min(H - 1, b.y1 + 2);
+  const gapEnd = b.x1 + 3;
+  if (gapEnd >= W) return false;
+  // Clear gap right next to the marker (error bars and lines touch it)
+  for (let x = b.x1 + 1; x <= gapEnd; x++) for (let y = y0; y <= y1; y++) if (isDark(img, x, y)) return false;
+  const reach = Math.min(W - 1, gapEnd + Math.max(30, (b.x1 - b.x0 + 1) * 5));
+  const rows = new Set<number>();
+  const colsHit = new Set<number>();
+  let first = -1;
+  for (let x = gapEnd + 1; x <= reach; x++) {
+    for (let y = y0; y <= y1; y++) {
+      if (!isDark(img, x, y)) continue;
+      if (first < 0) first = x;
+      rows.add(y);
+      colsHit.add(x);
+    }
+  }
+  // Text: begins within a short distance and covers several rows and columns
+  return first >= 0 && first - b.x1 <= Math.max(16, (b.x1 - b.x0 + 1) * 2.5) && rows.size >= 4 && colsHit.size >= 4;
+}
+
+interface Blob {
+  px: number;
+  py: number;
+  area: number;
+  x0: number;
+  x1: number;
+  y0: number;
+  y1: number;
+}
+
+/** Centroids of blobs of one colour (scatter markers). */
+export function extractMarkers(img: RGBA, hex: string, tol: number, region?: Rect | null, minArea = 4, maxArea = 4000): { px: number; py: number }[] {
+  return markerBlobs(img, hex, tol, clampRect(img, region), minArea, maxArea).map(({ px, py }) => ({ px, py }));
+}
+
+function markerBlobs(img: RGBA, hex: string, tol: number, r: Rect, minArea: number, maxArea: number): Blob[] {
   const m = colorMask(img, hex, tol, r);
   const W = img.width;
   const seen = new Uint8Array(m.length);
-  const out: { px: number; py: number; area: number }[] = [];
+  const out: Blob[] = [];
   const stack: number[] = [];
   for (let y = r.y; y < r.y + r.h; y++) {
     for (let x = r.x; x < r.x + r.w; x++) {
@@ -256,6 +335,10 @@ export function extractMarkers(img: RGBA, hex: string, tol: number, region?: Rec
       let sx = 0;
       let sy = 0;
       let n = 0;
+      let bx0 = x;
+      let bx1 = x;
+      let by0 = y;
+      let by1 = y;
       stack.push(i);
       seen[i] = 1;
       while (stack.length) {
@@ -265,6 +348,10 @@ export function extractMarkers(img: RGBA, hex: string, tol: number, region?: Rec
         sx += jx;
         sy += jy;
         n++;
+        if (jx < bx0) bx0 = jx;
+        if (jx > bx1) bx1 = jx;
+        if (jy < by0) by0 = jy;
+        if (jy > by1) by1 = jy;
         for (const k of [j - 1, j + 1, j - W, j + W]) {
           if (k < 0 || k >= m.length || seen[k] || !m[k]) continue;
           const kx = k % W;
@@ -273,14 +360,14 @@ export function extractMarkers(img: RGBA, hex: string, tol: number, region?: Rec
           stack.push(k);
         }
       }
-      if (n >= minArea && n <= maxArea) out.push({ px: sx / n + 0.5, py: sy / n + 0.5, area: n });
+      if (n >= minArea && n <= maxArea) out.push({ px: sx / n + 0.5, py: sy / n + 0.5, area: n, x0: bx0, x1: bx1, y0: by0, y1: by1 });
     }
   }
   // Ignore blobs much bigger than the typical marker (legend swatches, text)
   if (out.length >= 3) {
     const areas = out.map((o) => o.area).sort((a, b) => a - b);
     const med = areas[Math.floor(areas.length / 2)];
-    return out.filter((o) => o.area <= med * 4).map(({ px, py }) => ({ px, py }));
+    return out.filter((o) => o.area <= med * 4);
   }
-  return out.map(({ px, py }) => ({ px, py }));
+  return out;
 }

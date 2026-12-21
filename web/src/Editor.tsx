@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, Crosshair, Download, Eraser, Hand, ImagePlus, MousePointerClick, MoreHorizontal, Pipette, Plus, Redo2, Sparkles, Undo2, ScanSearch, Copy } from 'lucide-react';
 import { newId, SERIES_COLORS, type Calibration, type Dataset, type Point, type Project } from '../../core/model.ts';
 import { mapper, skewDegrees } from '../../core/calibrate.ts';
-import { detectAxes, dominantColors, extractCurve, extractMarkers, rgbToHex, type Rect, type RGBA } from '../../core/extract.ts';
+import { detectAxes, dominantColors, extractCurve, findMarkers, rgbToHex, type Rect, type RGBA } from '../../core/extract.ts';
 import { fmt, precisionFor } from '../../core/ops.ts';
 import { api, ApiError } from './api.ts';
 import { errText, getLang, setLang, t, useLang } from './i18n.ts';
@@ -265,10 +265,12 @@ export function Editor({ id, onBack }: { id: string; onBack: () => void }) {
     const d = reuse ? active : addDataset();
     if (!img || !d) return;
     const region = plotRegion();
-    const pts = auto.mode === 'curve' ? extractCurve(img, auto.target, auto.tolerance, auto.step, region) : extractMarkers(img, auto.target, auto.tolerance, region);
+    // Marker symbols with a label beside them are legend entries, not data
+    const found = auto.mode === 'curve' ? { points: extractCurve(img, auto.target, auto.tolerance, auto.step, region), legend: [] } : findMarkers(img, auto.target, auto.tolerance, region);
+    const pts = found.points;
     if (!pts.length) return toast(t('noneFound'), 'error');
-    update((p) => ({ ...p, datasets: p.datasets.map((x) => (x.id === d.id ? { ...x, points: pts, auto: { mode: auto.mode, target: auto.target, tolerance: auto.tolerance, step: auto.step, region } } : x)) }));
-    toast(t('found', { n: pts.length }));
+    update((p) => ({ ...p, datasets: p.datasets.map((x) => (x.id === d.id ? { ...x, color: auto.target, points: pts, auto: { mode: auto.mode, target: auto.target, tolerance: auto.tolerance, step: auto.step, region } } : x)) }));
+    toast(found.legend.length ? t('foundLegend', { n: pts.length, k: found.legend.length }) : t('found', { n: pts.length }));
   };
 
   const pick = (p: Point) => {
@@ -509,6 +511,12 @@ export function Editor({ id, onBack }: { id: string; onBack: () => void }) {
                   </button>
                 </div>
                 {skew > 2 && <p className="error small">{t('skewWarn')}</p>}
+                <Row label={t('xTitle')}>
+                  <TextInput value={project.axes.x} placeholder={t('axisTitleHint')} onChange={(v) => update((p) => ({ ...p, axes: { ...p.axes, x: v.trim() } }))} />
+                </Row>
+                <Row label={t('yTitle')}>
+                  <TextInput value={project.axes.y} placeholder={t('axisTitleHint')} onChange={(v) => update((p) => ({ ...p, axes: { ...p.axes, y: v.trim() } }))} />
+                </Row>
               </Section>
 
               {active && (

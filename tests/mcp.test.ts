@@ -90,7 +90,8 @@ test('an assistant digitizes a curve and a scatter series accurately', async () 
     y2: { px: axes.data.y_axis_column, py: yt[0], value: 50 },
   });
   assert.ok(!cal.isError, cal.text);
-  assert.ok(Math.abs(Math.abs(cal.data.axes_angle_degrees) - 90) < 0.5);
+  assert.ok(Math.abs(cal.data.angle_between_axes_degrees - 90) < 0.5);
+  assert.ok(Math.abs(cal.data.image_tilt_degrees) < 0.5);
 
   const colors = await call('list_colors', { project_id: id });
   const red = colors.data.find((x: any) => !x.neutral && parseInt(x.color.slice(1, 3), 16) > 150 && parseInt(x.color.slice(5, 7), 16) < 120);
@@ -102,7 +103,7 @@ test('an assistant digitizes a curve and a scatter series accurately', async () 
   const markers = await call('auto_extract', { project_id: id, dataset: 'Points', mode: 'markers', color: blue.color });
   assert.equal(markers.data.dataset.points, 8);
 
-  const data = await call('get_data', { project_id: id });
+  const data = { data: table((await call('get_data', { project_id: id })).text) };
   const decay = data.data.find((d: any) => d.dataset === 'Decay').points as [number, number][];
   assert.ok(decay.length > 100);
   const worst = Math.max(...decay.map(([x, y]) => Math.abs(y - f(x))));
@@ -125,6 +126,15 @@ test('an assistant digitizes a curve and a scatter series accurately', async () 
   assert.match(again.text, /overwrite/);
 });
 
+/** get_data returns "# name (n points)" blocks of tab-separated x, y lines. */
+function table(text: string): { dataset: string; points: [number, number][] }[] {
+  return text.split(/\n\n/).map((block) => {
+    const lines = block.split('\n');
+    const dataset = lines[0].replace(/^# /, '').replace(/ \(\d+ points\)$/, '');
+    return { dataset, points: lines.slice(2).map((l) => l.split('\t').map(Number) as [number, number]) };
+  });
+}
+
 test('manual points by value, removal and dataset edits', async () => {
   const c = await call('create_project', { name: 'Manual' });
   const id = c.data.id;
@@ -134,7 +144,7 @@ test('manual points by value, removal and dataset edits', async () => {
   await call('set_calibration', { project_id: id, x1: { px: 80, py: 440, value: 0 }, x2: { px: 670, py: 440, value: 10 }, y1: { px: 80, py: 440, value: 0 }, y2: { px: 80, py: 30, value: 50 } });
   r = await call('add_points', { project_id: id, dataset: 'Hand', values: [{ x: 1, y: 2 }, { x: 5, y: 25 }], pixels: [{ px: 375, py: 235 }] });
   assert.equal(r.data.dataset.points, 3);
-  const d = await call('get_data', { project_id: id, dataset: 'Hand' });
+  const d = { data: table((await call('get_data', { project_id: id, dataset: 'Hand' })).text) };
   assert.deepEqual(d.data[0].points.slice(0, 2), [[1, 2], [5, 25]]);
   r = await call('remove_points', { project_id: id, dataset: 'Hand', indices: [0] });
   assert.equal(r.data.removed, 1);
@@ -168,6 +178,6 @@ test('mistakes give clear errors', async () => {
 test('example project through MCP', async () => {
   const c = await call('create_project', { name: 'Demo', example: true });
   assert.equal(c.data.calibrated, true);
-  const d = await call('get_data', { project_id: c.data.id });
+  const d = { data: table((await call('get_data', { project_id: c.data.id })).text) };
   assert.ok(d.data[0].points.length > 50);
 });

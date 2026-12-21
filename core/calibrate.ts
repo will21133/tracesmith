@@ -62,7 +62,12 @@ export function mapper(c: Calibration): Mapper {
   return { toData, toPixel };
 }
 
-/** Rotation of the X axis in degrees (0 for an upright image); used to warn about skew. */
+/** How far the X axis is turned from horizontal, in degrees (positive = rising to the right on screen). */
+export function tiltDegrees(c: Calibration): number {
+  return (-Math.atan2(c.x2.py - c.x1.py, c.x2.px - c.x1.px) * 180) / Math.PI;
+}
+
+/** Angle between the X and Y axes in degrees (−90 for an upright image); used to warn about skew. */
 export function skewDegrees(c: Calibration): number {
   const ax = Math.atan2(c.x2.py - c.x1.py, c.x2.px - c.x1.px);
   const ay = Math.atan2(c.y2.py - c.y1.py, c.y2.px - c.y1.px);

@@ -8,8 +8,8 @@ import { readFileSync, statSync, writeFileSync, existsSync, mkdirSync } from 'no
 import { resolve, extname, basename, dirname, isAbsolute, join } from 'node:path';
 import { homedir } from 'node:os';
 import { APP_VERSION, SERIES_COLORS, UserError, emptyProject, findDataset, newId, type Project, type Calibration } from '../core/model.ts';
-import { mapper, skewDegrees } from '../core/calibrate.ts';
-import { detectAxes, dominantColors, extractCurve, extractMarkers, type RGBA, type Rect } from '../core/extract.ts';
+import { mapper, skewDegrees, tiltDegrees } from '../core/calibrate.ts';
+import { detectAxes, dominantColors, extractCurve, findMarkers, type RGBA, type Rect } from '../core/extract.ts';
 import { label } from '../core/synth.ts';
 import { fmt, outline, precisionFor, toCsv, values } from '../core/ops.ts';
 import { Store } from '../app/store.ts';
@@ -212,14 +212,24 @@ export function createMcpServer(store: Store): McpServer {
       const maxSide = max_side ?? 1200;
       let scale = Math.min(maxSide / Math.max(src.width, src.height), crop ? 8 : 1);
       let out: RGBA;
-      if (scale >= 1) {
-        const k = Math.max(1, Math.floor(scale));
+      if (scale > 1.05) {
+        // Nearest-neighbour enlargement keeps pixel edges sharp for reading positions
+        const k = Math.round(scale * 100) / 100;
         scale = k;
-        const w = src.width * k;
-        const h = src.height * k;
+        const w = Math.round(src.width * k);
+        const h = Math.round(src.height * k);
         const data = new Uint8Array(w * h * 4);
-        for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) data.set(src.data.subarray(((Math.floor(yy / k)) * src.width + Math.floor(xx / k)) * 4, ((Math.floor(yy / k)) * src.width + Math.floor(xx / k)) * 4 + 4), (yy * w + xx) * 4);
+        for (let yy = 0; yy < h; yy++) {
+          const sy = Math.min(src.height - 1, Math.floor(yy / k));
+          for (let xx = 0; xx < w; xx++) {
+            const sx = Math.min(src.width - 1, Math.floor(xx / k));
+            data.set(src.data.subarray((sy * src.width + sx) * 4, (sy * src.width + sx) * 4 + 4), (yy * w + xx) * 4);
+          }
+        }
         out = { width: w, height: h, data };
+      } else if (scale >= 1) {
+        scale = 1;
+        out = src;
       } else {
         const d = downscale(src, maxSide);
         out = d.img;
@@ -245,7 +255,7 @@ export function createMcpServer(store: Store): McpServer {
     wrap(({ project_id }: { project_id: string }) => {
       const p = store.read(project_id);
       const a = detectAxes(pixels(project_id, p));
-      if (!a) return { found: false, hint: 'No clear axis lines. Read pixel positions from view with rulers instead.' };
+      if (!a) return { found: false, hint: 'No clear, straight axis lines (the image may be rotated, cropped or have no frame). Read tick positions from view with crop and rulers instead; set_calibration handles rotated images.' };
       return { found: true, x_axis_row: a.xAxisY, y_axis_column: a.yAxisX, plot_box: a.plot, x_tick_pixels: a.xTicks.map((v) => Math.round(v * 10) / 10), y_tick_pixels: a.yTicks.map((v) => Math.round(v * 10) / 10) };
     }),
   );
@@ -255,20 +265,32 @@ export function createMcpServer(store: Store): McpServer {
     {
       title: 'Set calibration',
       description: 'Calibrate the axes with two reference points on each axis: pixel position and the value printed at that tick. For log axes give the actual values (e.g. 10 and 1000) and set x_log / y_log. Returns the axis rotation and a check of the mapping.',
-      inputSchema: { project_id: pid, x1: pxPoint, x2: pxPoint, y1: pxPoint, y2: pxPoint, x_log: z.boolean().optional(), y_log: z.boolean().optional() },
+      inputSchema: {
+        project_id: pid,
+        x1: pxPoint,
+        x2: pxPoint,
+        y1: pxPoint,
+        y2: pxPoint,
+        x_log: z.boolean().optional(),
+        y_log: z.boolean().optional(),
+        x_label: z.string().max(200).optional().describe('X axis title with unit as printed, e.g. "Load (kN)"; used as the CSV header'),
+        y_label: z.string().max(200).optional().describe('Y axis title with unit, e.g. "Deflection (mm)"'),
+      },
     },
-    wrap((a: { project_id: string; x1: any; x2: any; y1: any; y2: any; x_log?: boolean; y_log?: boolean }) =>
+    wrap((a: { project_id: string; x1: any; x2: any; y1: any; y2: any; x_log?: boolean; y_log?: boolean; x_label?: string; y_label?: string }) =>
       edit(a.project_id, (p) => {
         if (!p.image) throw new UserError('Load an image first.');
         const c: Calibration = { x1: a.x1, x2: a.x2, y1: a.y1, y2: a.y2, xLog: !!a.x_log, yLog: !!a.y_log };
         const m = mapper(c);
         const skew = skewDegrees(c);
         const corners = { top_left: m.toData(0, 0), bottom_right: m.toData(p.image.width, p.image.height) };
+        const axes = { x: a.x_label ?? p.axes.x, y: a.y_label ?? p.axes.y };
         return {
-          project: { ...p, calibration: c },
+          project: { ...p, calibration: c, axes },
           result: {
             ok: true,
-            axes_angle_degrees: Number(skew.toFixed(2)),
+            image_tilt_degrees: Number(tiltDegrees(c).toFixed(2)),
+            angle_between_axes_degrees: Number(Math.abs(skew).toFixed(2)),
             warning: Math.abs(Math.abs(skew) - 90) > 2 ? 'The axes are not perpendicular. Check the reference points.' : undefined,
             image_corners_in_data: corners,
             next: 'Call view to confirm the dashed lines pass through the reference ticks.',
@@ -290,12 +312,12 @@ export function createMcpServer(store: Store): McpServer {
 
   const dsResult = (p: Project, ref: string) => {
     const d = findDataset(p, ref);
-    let sample: { x: string; y: string }[] = [];
+    let sample: { x: number; y: number }[] = [];
     if (p.calibration) {
       const prec = precisionFor(p);
       const v = values(p, d, true);
       const pick = v.length <= 12 ? v : Array.from({ length: 12 }, (_, i) => v[Math.round((i * (v.length - 1)) / 11)]);
-      sample = pick.map((q) => ({ x: fmt(q.x, prec.x), y: fmt(q.y, prec.y) }));
+      sample = pick.map((q) => ({ x: Number(fmt(q.x, prec.x)), y: Number(fmt(q.y, prec.y)) }));
     }
     return { dataset: { id: d.id, name: d.name, color: d.color, points: d.points.length }, sample_values: sample, next: 'Call view to check the points sit on the data.' };
   };
@@ -318,18 +340,23 @@ export function createMcpServer(store: Store): McpServer {
         tolerance: z.number().min(1).max(200).optional().describe('Colour tolerance (default 40); raise for anti-aliased or JPEG images'),
         step: z.number().min(1).max(200).optional().describe('Curve mode: pixels between samples (default 5)'),
         region: regionSchema.optional(),
+        include_legend: z.boolean().optional().describe('Markers mode: keep symbols that have a text label right beside them (legend entries). Default false.'),
       },
     },
-    wrap((a: { project_id: string; dataset: string; mode: 'curve' | 'markers'; color: string; tolerance?: number; step?: number; region?: Rect }) =>
+    wrap((a: { project_id: string; dataset: string; mode: 'curve' | 'markers'; color: string; tolerance?: number; step?: number; region?: Rect; include_legend?: boolean }) =>
       edit(a.project_id, (p) => {
         const img = pixels(a.project_id, p);
         const region = a.region ?? plotRegion(img, p);
         const tol = a.tolerance ?? 40;
         const step = a.step ?? 5;
-        const pts = a.mode === 'curve' ? extractCurve(img, a.color, tol, step, region) : extractMarkers(img, a.color, tol, region);
+        const found = a.mode === 'curve' ? { points: extractCurve(img, a.color, tol, step, region), legend: [] } : findMarkers(img, a.color, tol, region);
+        const pts = a.include_legend ? [...found.points, ...found.legend] : found.points;
         if (!pts.length) throw new UserError(`No pixels of ${a.color} found within tolerance ${tol} in the region. Check list_colors or raise the tolerance.`);
-        const next = upsertDataset(p, a.dataset, { points: pts, auto: { mode: a.mode, target: a.color.toUpperCase(), tolerance: tol, step, region } });
-        return { project: next, result: dsResult(next, a.dataset) };
+        const next = upsertDataset(p, a.dataset, { color: a.color.toUpperCase(), points: pts, auto: { mode: a.mode, target: a.color.toUpperCase(), tolerance: tol, step, region } });
+        const res: Record<string, unknown> = dsResult(next, a.dataset);
+        if (found.legend.length && !a.include_legend)
+          res.legend_symbols_left_out = { count: found.legend.length, pixels: found.legend.map((q) => [Math.round(q.px), Math.round(q.py)]), note: 'Markers with a text label beside them look like legend entries and were not added. Use include_legend=true or add_points if one is real data.' };
+        return { project: next, result: res };
       }),
     ),
   );
@@ -410,8 +437,12 @@ export function createMcpServer(store: Store): McpServer {
     wrap(({ project_id, dataset, sort }: { project_id: string; dataset?: string; sort?: boolean }) => {
       const p = store.read(project_id);
       const prec = precisionFor(p);
+      if (!p.calibration) throw new UserError('Calibrate the axes first (set_calibration).');
       const sets = dataset ? [findDataset(p, dataset)] : p.datasets;
-      return sets.map((d) => ({ dataset: d.name, points: values(p, d, sort !== false).map((v) => [Number(fmt(v.x, prec.x)), Number(fmt(v.y, prec.y))]) }));
+      // Compact tab-separated text: one line per point
+      const xh = p.axes.x || 'x';
+      const yh = p.axes.y || 'y';
+      return sets.map((d) => [`# ${d.name} (${d.points.length} points)`, `${xh}\t${yh}`, ...values(p, d, sort !== false).map((v) => `${fmt(v.x, prec.x)}\t${fmt(v.y, prec.y)}`)].join('\n')).join('\n\n');
     }),
   );
 
