@@ -1,0 +1,19 @@
+cff-version: 1.2.0
+message: "If you use Tracesmith in your work, please cite it as below."
+title: "Tracesmith: open-source plot digitizer with an MCP server"
+type: software
+authors:
+  - alias: will21133
+repository-code: "https://github.com/will21133/tracesmith"
+url: "https://github.com/will21133/tracesmith"
+license: GPL-3.0-or-later
+version: 0.1.0
+date-released: 2026-12-21
+keywords:
+  - plot digitizer
+  - data extraction
+  - chart to data
+  - meta-analysis
+  - reproducibility
+  - Model Context Protocol
+  - WebPlotDigitizer alternative
