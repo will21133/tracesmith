@@ -1,20 +1,50 @@
-# Tracesmith：免费开源的图表数据提取软件（Mac / Windows）
+# Tracesmith
 
-**从图表图片中提取数值数据。完全离线、无需注册，并带有 MCP 接口，AI 助手可以帮你读图取数。** 可以替代 WebPlotDigitizer、Engauge Digitizer、GetData Graph Digitizer、DataThief 等工具。
+论文里只有曲线图，没有数据。Tracesmith 从图片里把数字读回来。免费，Mac 和 Windows 都能用。
 
-[下载安装包](https://github.com/will21133/tracesmith/releases/latest) · [English README](../README.md)
+[**下载**](https://github.com/will21133/tracesmith/releases/latest) · [English](../README.md)
 
-![Tracesmith 从图表中提取两条曲线和一组散点](images/screenshot.jpg)
+![一张有两条曲线的图，按颜色选中橙色曲线，沿线找到 131 个点](images/demo-zh.gif)
 
-## 它能做什么
+动手之前，先给作者写封邮件，或者看看附件和数据仓库。都没有，再用这个办法。
 
-打开论文、报告或产品手册里的图表截图，在每条坐标轴上标两个已知刻度，然后手动点选数据点，或按颜色自动追踪曲线、识别散点。得到的 x/y 数值可以直接复制到 Excel，或导出 CSV。
+1. 给图截屏，越大越清晰越好，直接粘贴进来。
+2. 在每条坐标轴上标两个已知的值。对数坐标勾选“对数”。
+3. 手动点选数据点，或者选一条曲线的颜色，让它沿着线追踪。同一颜色的散点也能自动找到。
+4. 对照原图检查这些点，改掉错的，然后复制到 Excel 或保存成 CSV。
 
-适用场景：文献综述和元分析、复现已发表的结果、把自己的测量和别人论文里的图对比、从旧资料或学位论文的图里读回丢失的原始数据。
+项目文件里保存了原图、校准和每个点，别人可以核对数字是怎么来的。
 
-所有处理都在你自己的电脑上完成，没有账号，也不上传任何东西。项目文件保存了原图、校准点和每个点的像素位置，别人打开文件就能核对数值是怎么得到的。
+## 有多准
 
-## 主要功能
+测试用已知数据画图再读回来，曲线误差在坐标范围的 1% 以内。真实的图要看质量：太小、模糊、线条太粗都会变差，图上没有的信息，任何工具都变不出来。
+
+如果把这些值用在综述或元分析里，请说明是从图中读取的，不要写超出精度的位数，并且先弄清楚误差棒是 SD、SEM 还是置信区间。
+
+## 其他选择
+
+[WebPlotDigitizer](https://automeris.io) 最有名，支持的图形种类更多。Engauge Digitizer 是老牌的开源软件。Tracesmith 离线、不用注册，有中文界面；柱状图、极坐标和三元图没有专门的模式，也不能直接打开 PDF，请先截图。
+
+## 安装
+
+在[下载页](https://github.com/will21133/tracesmith/releases/latest)选文件：M 系列芯片的 Mac 用 `arm64.dmg`，Intel 的 Mac 用 `x86_64.dmg`，Windows 10 / 11 用 `x64-setup.exe`。
+
+第一次打开时系统会警告，因为我没有买开发者证书。Mac 请到“系统设置 → 隐私与安全性”点“仍要打开”；Windows 点“更多信息 → 仍要运行”。安装包由 [GitHub Actions](https://github.com/will21133/tracesmith/actions) 用这里的代码公开构建。不用联网，不用注册。
+
+## 配合 AI 助手
+
+如果你在用 Claude 这类支持 MCP 的助手，它可以读坐标轴、校准、提取曲线，你在窗口里检查这些点。[怎么连接](ai-assistants.zh-CN.md)。不用 AI 也不影响任何功能。
+
+## 常见问题
+
+**论文 PDF 里的图怎么提取？**
+先放大再截图，然后粘贴到 Tracesmith。
+
+**支持对数坐标吗？**
+支持，每条轴都可以单独设为对数。
+
+<details>
+<summary><b>完整功能清单</b></summary>
 
 - **图片**：PNG、JPEG；打开文件、拖入，或直接粘贴截图（⌘V / Ctrl+V）。PDF 里的图先截图即可。
 - **坐标校准**：每条轴两个参考点，输入数值即可。图片轻微旋转或倾斜也能准确换算（四点仿射），坐标轴不垂直时会提示。x、y 轴可分别设为**线性或对数**。“识别坐标轴”可以自动找到绘图区。
@@ -27,87 +57,22 @@
 - **语言**：简体中文、英文。
 - **AI**：内置 MCP 服务器，14 个工具。
 
-## 准确性
-
-测试用已知数据画出图表（曲线、散点、对数坐标、旋转的扫描件），再用 Tracesmith 提取，包括一次完整的 MCP 会话：
-
-- 追踪曲线与真实函数的偏差小于**坐标范围的 1%**；
-- 散点中心位置误差小于 **0.1 个数据单位**，测试图中的散点全部找到；
-- 校准对仿射变换是精确的，轻微旋转的扫描件与正放的图得到相同数值。
-
-结果取决于图片质量，尽量使用分辨率最高、最清晰的版本。
-
-## 安装
-
-在 [Releases](https://github.com/will21133/tracesmith/releases/latest) 下载：
-
-- **macOS**（Apple 芯片和 Intel）：`Tracesmith_x.y.z_arm64.dmg` 或 `_x86_64.dmg`。打开后把 Tracesmith 拖到“应用程序”。暂未公证，第一次打开请右键点击 Tracesmith 选择“打开”。
-- **Windows 10 / 11**：`Tracesmith_x.y.z_x64-setup.exe`，安装到当前用户，不需要管理员权限。
-
-每个 Windows 安装包在发布前都会在 GitHub Actions 上自动安装、启动，并完成一次“载入测试图 → 校准 → 提取 → 检查导出的 CSV”。
-
-## 使用步骤
-
-1. **打开图片**（或粘贴截图）。
-2. **校准**：点“识别坐标轴”，或在有数字的刻度上放置 X1、X2、Y1、Y2 并输入数值；对数坐标勾选“对数”。
-3. **提取**：手动点选，或打开“自动提取”，从图上吸取线条或散点的颜色，点“提取”。
-4. **检查**叠加在图上的点，删掉多余的，然后**复制或导出 CSV**。
-
-## 让 AI 帮你取数（MCP）
-
-在 Tracesmith 中点击 **连接 AI**，会显示适合你电脑的配置。**Claude Desktop**：在“设置 → 开发者 → 编辑配置”中加入：
-
-```json
-{
-  "mcpServers": {
-    "tracesmith": {
-      "command": "/Applications/Tracesmith.app/Contents/Resources/resources/node",
-      "args": ["/Applications/Tracesmith.app/Contents/Resources/resources/server/mcp.mjs"]
-    }
-  }
-}
-```
-
-**Claude Code**：
-
-```bash
-claude mcp add tracesmith -- /Applications/Tracesmith.app/Contents/Resources/resources/node /Applications/Tracesmith.app/Contents/Resources/resources/server/mcp.mjs
-```
-
-然后可以这样说：
-
-> 用 Tracesmith 打开桌面上的 fig3.png，根据刻度标签校准坐标轴，提取红色曲线和蓝色散点，保存为桌面上的 fig3.csv。
-
-AI 不需要凭缩小后的图片猜像素位置：`view` 工具会给出带像素标尺的图和局部放大图，每一步都能在叠加图上检查。MCP 和桌面软件共用同一个项目文件夹（“文稿/Tracesmith”），AI 的操作会实时出现在打开的窗口里，也可以撤销。
-
-## 常见问题
-
-**怎么从图片里提取曲线数据？**
-用 Tracesmith 打开图片，每条轴用两个已知刻度校准，然后点选数据点或按颜色自动提取，最后复制或导出 CSV。
-
-**有没有离线版的 WebPlotDigitizer？**
-有。Tracesmith 是 macOS 和 Windows 桌面软件，不联网、不注册也能用，图片不会离开你的电脑。
-
-**论文 PDF 里的图怎么提取？**
-先放大再截图，然后粘贴到 Tracesmith。
-
-**支持对数坐标吗？**
-支持，每条轴都可以单独设为对数。
-
-**在论文或元分析里怎么说明数据来源？**
-写明软件名称和版本、原图出处，以及取点方式（手动或自动）。保留 `.tracesmith` 项目文件，里面有原图、校准和每个点，方便复核。
+</details>
 
 ## 从源码运行
 
-需要 Node.js 22.18 以上；打包桌面版还需要 Rust。
+需要 Node.js 22.18 或更新版本。
 
 ```bash
 git clone https://github.com/will21133/tracesmith.git
-cd tracesmith
-npm install
+cd tracesmith && npm install
+npm run app     # 在浏览器里打开
 npm test
-npm run app       # 在浏览器中打开 http://127.0.0.1:5288
 ```
+
+## 怎么做出来的
+
+我是学生，开发时大量借助了 AI 编程工具，提交记录里都看得到。上面的精度来自自动测试，每次改动都会重跑。
 
 ## 相关工具
 
@@ -115,4 +80,4 @@ npm run app       # 在浏览器中打开 http://127.0.0.1:5288
 
 ## 许可证
 
-[GPL-3.0 或更高版本](../LICENSE)。
+[GPL-3.0](../LICENSE)。引用请用[这个文件](../CITATION.cff)。
