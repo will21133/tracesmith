@@ -1,12 +1,14 @@
 // Start page: project list.
 import { useEffect, useRef, useState } from 'react';
-import { FileUp, FolderOpen, Plus, Sparkles, MoreHorizontal, BookOpen } from 'lucide-react';
+import { FileUp, FolderOpen, Plus, MoreHorizontal, BookOpen, Plug } from 'lucide-react';
 import { api, type ProjectInfo } from './api.ts';
 import { errText, getLang, setLang, t, useLang } from './i18n.ts';
 import { Confirm, Menu, toast } from './ui.tsx';
 import { AIDialog } from './dialogs.tsx';
 import { emptyProject } from '../../core/model.ts';
 import { imageFromFile } from './dialogs.tsx';
+import exampleEn from './images/example-en.png';
+import exampleZh from './images/example-zh.png';
 
 export function Home({ onOpen }: { onOpen: (id: string) => void }) {
   const lang = useLang();
@@ -65,7 +67,7 @@ export function Home({ onOpen }: { onOpen: (id: string) => void }) {
         </span>
         <span className="spacer" />
         <button type="button" className="tb-btn" onClick={() => setAi(true)}>
-          <Sparkles size={15} />
+          <Plug size={15} />
           {t('connectAI')}
         </button>
         <button type="button" className="tb-btn" onClick={() => api.openDataFolder().catch((e) => toast(errText(e), 'error'))}>
@@ -97,6 +99,12 @@ export function Home({ onOpen }: { onOpen: (id: string) => void }) {
         {list && list.length === 0 && (
           <div className="home-empty">
             <p>{t('emptyHome')}</p>
+            <figure className="home-example">
+              <button type="button" onClick={() => void create(true)}>
+                <img src={getLang() === 'zh' ? exampleZh : exampleEn} width={1137} height={798} alt="" />
+                <span>{getLang() === 'zh' ? '示例：把一张图表读回成数字。点图片打开。' : 'Example: a published chart being turned back into numbers. Click to open it.'}</span>
+              </button>
+            </figure>
           </div>
         )}
         {list && list.length > 0 && (

@@ -1,7 +1,7 @@
 // Project editor: datasets on the left, the image in the middle, calibration,
 // extraction and values on the right. Autosaves and picks up MCP changes.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, Crosshair, Download, Eraser, Hand, ImagePlus, MousePointerClick, MoreHorizontal, Pipette, Plus, Redo2, Sparkles, Undo2, ScanSearch, Copy } from 'lucide-react';
+import { ChevronLeft, Crosshair, Download, Eraser, Hand, ImagePlus, MousePointerClick, MoreHorizontal, Pipette, Plus, Redo2, Undo2, ScanSearch, Copy, Plug } from 'lucide-react';
 import { newId, SERIES_COLORS, type Calibration, type Dataset, type Point, type Project } from '../../core/model.ts';
 import { mapper, skewDegrees } from '../../core/calibrate.ts';
 import { detectAxes, dominantColors, extractCurve, findMarkers, rgbToHex, type Rect, type RGBA } from '../../core/extract.ts';
@@ -405,7 +405,7 @@ export function Editor({ id, onBack }: { id: string; onBack: () => void }) {
         <span className="spacer" />
         <span className={`save-status ${status}`}>{status === 'saving' ? t('saving') : status === 'error' ? t('saveFailed') : t('saved')}</span>
         <button type="button" className="tb-btn" onClick={() => setDialog('ai')}>
-          <Sparkles size={15} />
+          <Plug size={15} />
           {t('connectAI')}
         </button>
         <button type="button" className="tb-btn lang" onClick={() => setLang(getLang() === 'zh' ? 'en' : 'zh')} title={t('language')}>
