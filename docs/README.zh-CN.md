@@ -1,4 +1,4 @@
-# Tracesmith
+# Tracesmith：从图表图片里取数据
 
 论文里只有曲线图，没有数据。Tracesmith 从图片里把数字读回来。免费，Mac 和 Windows 都能用。
 
