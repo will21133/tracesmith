@@ -3,7 +3,7 @@
 // (useful for reproducible meta-analyses).
 import { z } from 'zod';
 
-export const APP_VERSION = '0.1.3';
+export const APP_VERSION = '0.2.0';
 export const FILE_EXT = '.tracesmith';
 
 export class UserError extends Error {

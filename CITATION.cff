@@ -7,8 +7,8 @@ authors:
 repository-code: "https://github.com/will21133/tracesmith"
 url: "https://github.com/will21133/tracesmith"
 license: GPL-3.0-or-later
-version: 0.1.3
-date-released: 2026-12-27
+version: 0.2.0
+date-released: 2026-12-29
 keywords:
   - plot digitizer
   - data extraction
