@@ -9,9 +9,9 @@ import { resolve, extname, basename, dirname, isAbsolute, join } from 'node:path
 import { homedir } from 'node:os';
 import { APP_VERSION, SERIES_COLORS, UserError, emptyProject, findDataset, newId, type Project, type Calibration } from '../core/model.ts';
 import { mapper, skewDegrees, tiltDegrees } from '../core/calibrate.ts';
-import { detectAxes, dominantColors, extractCurve, findMarkers, type RGBA, type Rect } from '../core/extract.ts';
+import { detectAxes, dominantColors, extractCurve, findBars, findMarkers, type RGBA, type Rect } from '../core/extract.ts';
 import { label } from '../core/synth.ts';
-import { fmt, outline, precisionFor, toCsv, values } from '../core/ops.ts';
+import { fmt, outline, precisionFor, toCsv, values, zeroPixel } from '../core/ops.ts';
 import { Store } from '../app/store.ts';
 import { decodeImage, downscale, encodePng, overlay } from '../app/image.ts';
 import { exampleProject } from '../app/example.ts';
@@ -331,11 +331,13 @@ export function createMcpServer(store: Store): McpServer {
     'auto_extract',
     {
       title: 'Extract automatically',
-      description: 'Extract a series by its colour. mode "curve" traces a line every `step` pixels; mode "markers" finds the centre of each marker. The region defaults to the detected plot area (excluding axes). Creates the dataset or replaces its points.',
+      description: 'Extract a series by its colour. mode "curve" traces a line every `step` pixels; mode "markers" finds the centre of each marker; mode "bars" reads the end of each filled bar (upright or lying, single, grouped, or a histogram). For categories without numbers, calibrate the category axis with the middle of the first group = 1 and of the last group = the number of groups, and set whole_groups. Parts of stacked bars are read at their far end, so subtract the part below. The region defaults to the detected plot area (excluding axes). Creates the dataset or replaces its points.',
       inputSchema: {
         project_id: pid,
         dataset: z.string().max(200).describe('Dataset name'),
-        mode: z.enum(['curve', 'markers']),
+        mode: z.enum(['curve', 'markers', 'bars']),
+        orientation: z.enum(['auto', 'upright', 'lying']).optional().describe('Bars mode; default auto'),
+        whole_groups: z.boolean().optional().describe('Bars mode: round positions on the category axis to whole numbers (1st group, 2nd group, …)'),
         color: z.string().regex(/^#[0-9a-fA-F]{6}$/).describe('Series colour, e.g. from list_colors'),
         tolerance: z.number().min(1).max(200).optional().describe('Colour tolerance (default 40); raise for anti-aliased or JPEG images'),
         step: z.number().min(1).max(200).optional().describe('Curve mode: pixels between samples (default 5)'),
@@ -343,17 +345,18 @@ export function createMcpServer(store: Store): McpServer {
         include_legend: z.boolean().optional().describe('Markers mode: keep symbols that have a text label right beside them (legend entries). Default false.'),
       },
     },
-    wrap((a: { project_id: string; dataset: string; mode: 'curve' | 'markers'; color: string; tolerance?: number; step?: number; region?: Rect; include_legend?: boolean }) =>
+    wrap((a: { project_id: string; dataset: string; mode: 'curve' | 'markers' | 'bars'; orientation?: 'auto' | 'upright' | 'lying'; whole_groups?: boolean; color: string; tolerance?: number; step?: number; region?: Rect; include_legend?: boolean }) =>
       edit(a.project_id, (p) => {
         const img = pixels(a.project_id, p);
         const region = a.region ?? plotRegion(img, p);
         const tol = a.tolerance ?? 40;
         const step = a.step ?? 5;
-        const found = a.mode === 'curve' ? { points: extractCurve(img, a.color, tol, step, region), legend: [] } : findMarkers(img, a.color, tol, region);
+        const found: { points: { px: number; py: number }[]; legend: { px: number; py: number }[]; orient?: 'v' | 'h'; floating?: number } = a.mode === 'curve' ? { points: extractCurve(img, a.color, tol, step, region), legend: [] } : a.mode === 'bars' ? findBars(img, a.color, tol, region, { orient: a.orientation === 'upright' ? 'v' : a.orientation === 'lying' ? 'h' : 'auto', zero: zeroPixel(p) }) : findMarkers(img, a.color, tol, region);
         const pts = a.include_legend ? [...found.points, ...found.legend] : found.points;
         if (!pts.length) throw new UserError(`No pixels of ${a.color} found within tolerance ${tol} in the region. Check list_colors or raise the tolerance.`);
-        const next = upsertDataset(p, a.dataset, { color: a.color.toUpperCase(), points: pts, auto: { mode: a.mode, target: a.color.toUpperCase(), tolerance: tol, step, region } });
+        const next = upsertDataset(p, a.dataset, { color: a.color.toUpperCase(), points: pts, auto: { mode: a.mode, target: a.color.toUpperCase(), tolerance: tol, step, region, ...(found.orient ? { orient: found.orient, whole: a.whole_groups ?? false } : {}) } });
         const res: Record<string, unknown> = dsResult(next, a.dataset);
+        if (found.floating) res.stacked = `${found.floating} bars do not start at the common line. They look like parts of stacked bars: each value is the far end, not the length of the part.`;
         if (found.legend.length && !a.include_legend)
           res.legend_symbols_left_out = { count: found.legend.length, pixels: found.legend.map((q) => [Math.round(q.px), Math.round(q.py)]), note: 'Markers with a text label beside them look like legend entries and were not added. Use include_legend=true or add_points if one is real data.' };
         return { project: next, result: res };

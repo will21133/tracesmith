@@ -4,8 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, Crosshair, Download, Eraser, Hand, ImagePlus, MousePointerClick, MoreHorizontal, Pipette, Plus, Redo2, Undo2, ScanSearch, Copy, Plug } from 'lucide-react';
 import { newId, SERIES_COLORS, type Calibration, type Dataset, type Point, type Project } from '../../core/model.ts';
 import { mapper, skewDegrees } from '../../core/calibrate.ts';
-import { detectAxes, dominantColors, extractCurve, findMarkers, rgbToHex, type Rect, type RGBA } from '../../core/extract.ts';
-import { fmt, precisionFor } from '../../core/ops.ts';
+import { detectAxes, dominantColors, extractCurve, findBars, findMarkers, rgbToHex, type Rect, type RGBA } from '../../core/extract.ts';
+import { fmt, precisionFor, zeroPixel } from '../../core/ops.ts';
 import { api, ApiError } from './api.ts';
 import { errText, getLang, setLang, t, useLang } from './i18n.ts';
 import { Check, ColorInput, Confirm, Menu, NumberInput, Row, Section, Segmented, TextInput, toast } from './ui.tsx';
@@ -40,7 +40,7 @@ export function Editor({ id, onBack }: { id: string; onBack: () => void }) {
   const [tool, setTool] = useState<Tool>({ kind: 'add' });
   const [draft, setDraft] = useState<Draft>({ xLog: false, yLog: false });
   const [dialog, setDialog] = useState<null | 'export' | 'ai' | { confirm: string; run: () => void }>(null);
-  const [auto, setAuto] = useState<{ mode: 'curve' | 'markers'; target: string; tolerance: number; step: number; area: 'plot' | 'all' | 'draw'; region: Rect | null }>({ mode: 'curve', target: '#D55E00', tolerance: 40, step: 5, area: 'plot', region: null });
+  const [auto, setAuto] = useState<{ mode: 'curve' | 'markers' | 'bars'; orient: 'auto' | 'v' | 'h'; whole: boolean; target: string; tolerance: number; step: number; area: 'plot' | 'all' | 'draw'; region: Rect | null }>({ mode: 'curve', orient: 'auto', whole: false, target: '#D55E00', tolerance: 40, step: 5, area: 'plot', region: null });
   const [colors, setColors] = useState<string[]>([]);
   const [, force] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -266,10 +266,11 @@ export function Editor({ id, onBack }: { id: string; onBack: () => void }) {
     if (!img || !d) return;
     const region = plotRegion();
     // Marker symbols with a label beside them are legend entries, not data
-    const found = auto.mode === 'curve' ? { points: extractCurve(img, auto.target, auto.tolerance, auto.step, region), legend: [] } : findMarkers(img, auto.target, auto.tolerance, region);
+    const found: { points: Point[]; legend: Point[]; orient?: 'v' | 'h'; floating?: number } = auto.mode === 'curve' ? { points: extractCurve(img, auto.target, auto.tolerance, auto.step, region), legend: [] } : auto.mode === 'bars' ? findBars(img, auto.target, auto.tolerance, region, { orient: auto.orient, zero: ref.current.project && zeroPixel(ref.current.project) }) : findMarkers(img, auto.target, auto.tolerance, region);
     const pts = found.points;
     if (!pts.length) return toast(t('noneFound'), 'error');
-    update((p) => ({ ...p, datasets: p.datasets.map((x) => (x.id === d.id ? { ...x, color: auto.target, points: pts, auto: { mode: auto.mode, target: auto.target, tolerance: auto.tolerance, step: auto.step, region } } : x)) }));
+    update((p) => ({ ...p, datasets: p.datasets.map((x) => (x.id === d.id ? { ...x, color: auto.target, points: pts, auto: { mode: auto.mode, target: auto.target, tolerance: auto.tolerance, step: auto.step, region, ...(found.orient ? { orient: found.orient, whole: auto.whole } : {}) } } : x)) }));
+    if (found.floating) return toast(t('foundStacked', { n: pts.length, k: found.floating }));
     toast(found.legend.length ? t('foundLegend', { n: pts.length, k: found.legend.length }) : t('found', { n: pts.length }));
   };
 
@@ -532,7 +533,7 @@ export function Editor({ id, onBack }: { id: string; onBack: () => void }) {
 
               <Section title={t('autoExtract')} id="sec-auto">
                 <Row label={t('mode')}>
-                  <Segmented value={auto.mode} options={[{ value: 'curve', label: t('curve') }, { value: 'markers', label: t('markers') }]} onChange={(v) => setAuto({ ...auto, mode: v })} />
+                  <Segmented value={auto.mode} options={[{ value: 'curve', label: t('curve') }, { value: 'markers', label: t('markers') }, { value: 'bars', label: t('bars') }]} onChange={(v) => setAuto({ ...auto, mode: v })} />
                 </Row>
                 <Row label={t('targetColor')}>
                   <span className="pick-row">
@@ -561,6 +562,18 @@ export function Editor({ id, onBack }: { id: string; onBack: () => void }) {
                     </Row>
                   )}
                 </div>
+                {auto.mode === 'bars' && (
+                  <>
+                    <Row label={t('barDirection')}>
+                      <Segmented value={auto.orient} options={[{ value: 'auto', label: t('barAuto') }, { value: 'v', label: t('barUpright') }, { value: 'h', label: t('barLying') }]} onChange={(v) => setAuto({ ...auto, orient: v })} />
+                    </Row>
+                    <label className="check">
+                      <input type="checkbox" checked={auto.whole} onChange={(e) => (setAuto({ ...auto, whole: e.target.checked }), active?.auto?.mode === 'bars' && updateActive((d) => ({ ...d, auto: d.auto && { ...d.auto, whole: e.target.checked } })))} />
+                      {t('barWhole')}
+                    </label>
+                    <p className="muted small">{t('barHint')}</p>
+                  </>
+                )}
                 <Row label={t('region')}>
                   <Segmented
                     value={auto.area}

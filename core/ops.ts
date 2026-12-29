@@ -11,7 +11,16 @@ export function values(p: Project, d: Dataset, sort = false): Value[] {
   if (!p.calibration) throw new UserError('Calibrate the axes first.', '请先校准坐标轴。');
   const m = mapper(p.calibration);
   const v = d.points.map((q) => m.toData(q.px, q.py));
-  return sort ? v.sort((a, b) => a.x - b.x) : v;
+  const bars = d.auto?.mode === 'bars' ? d.auto : null;
+  const along = bars?.orient === 'h' ? 'y' : 'x';
+  if (bars?.whole) for (const q of v) q[along] = Math.round(q[along]);
+  return sort ? v.sort((a, b) => a[along] - b[along]) : v;
+}
+
+/** The pixel of the origin, where bars start; null without a calibration or with a logarithmic axis */
+export function zeroPixel(p: Project): { px: number; py: number } | null {
+  if (!p.calibration || p.calibration.xLog || p.calibration.yLog) return null;
+  return mapper(p.calibration).toPixel(0, 0);
 }
 
 /** Significant digits that match the image resolution: about 1/10 pixel of the axis range. */

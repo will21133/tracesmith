@@ -32,10 +32,14 @@ export const calibrationSchema = z.object({
 });
 
 export const autoSchema = z.object({
-  mode: z.enum(['curve', 'markers']),
+  mode: z.enum(['curve', 'markers', 'bars']),
   target: color,
   tolerance: z.number().min(1).max(200),
   step: z.number().min(1).max(500).default(5),
+  /** Bars: upright or lying */
+  orient: z.enum(['v', 'h']).optional(),
+  /** Bars: positions along the axis of the categories are whole numbers (1st group, 2nd group, …) */
+  whole: z.boolean().optional(),
   region: z.object({ x: finite, y: finite, w: finite, h: finite }).nullable().default(null),
 });
 

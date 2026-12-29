@@ -371,3 +371,241 @@ function markerBlobs(img: RGBA, hex: string, tol: number, r: Rect, minArea: numb
   }
   return out;
 }
+
+// ---------- Bars ----------
+
+export interface BarResult {
+  /** The end of each bar, in the middle of its width */
+  points: { px: number; py: number }[];
+  /** Small boxes with a label beside them: legend entries */
+  legend: { px: number; py: number }[];
+  orient: 'v' | 'h';
+  /** Bars that do not start at the common line: parts of stacked bars, read at their far end */
+  floating: number;
+}
+
+const transpose = (img: RGBA): RGBA => {
+  const { width: W, height: H } = img;
+  const data = new Uint8Array(W * H * 4);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) for (let k = 0; k < 4; k++) data[(x * H + y) * 4 + k] = img.data[(y * W + x) * 4 + k];
+  return { width: H, height: W, data };
+};
+const median = (v: number[]) => {
+  const s = [...v].sort((a, b) => a - b);
+  return s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2;
+};
+
+interface Bar {
+  x0: number;
+  x1: number;
+  /** First and last coloured row, median over the width; x1 and bottom are exclusive */
+  top: number;
+  bottom: number;
+}
+
+/** Filled boxes of one colour. Touching boxes of different height (a histogram) are told apart by their steps. */
+function boxes(img: RGBA, hex: string, tol: number, r: Rect): { bars: Bar[]; blob: Blob }[] {
+  const W = img.width;
+  const m = colorMask(img, hex, tol, r);
+  // Thin lines across a bar (grid lines on top of it) do not cut it
+  for (let x = r.x; x < r.x + r.w; x++) {
+    let last = -1;
+    for (let y = r.y; y < r.y + r.h; y++) {
+      if (!m[y * W + x]) continue;
+      if (last >= 0 && y - last > 1 && y - last <= 4) for (let k = last + 1; k < y; k++) m[k * W + x] = 1;
+      last = y;
+    }
+  }
+  const seen = new Uint8Array(m.length);
+  const out: { bars: Bar[]; blob: Blob }[] = [];
+  const stack: number[] = [];
+  for (let s = 0; s < m.length; s++) {
+    if (!m[s] || seen[s]) continue;
+    const top = new Map<number, number>();
+    const bottom = new Map<number, number>();
+    let n = 0;
+    stack.push(s);
+    seen[s] = 1;
+    while (stack.length) {
+      const j = stack.pop()!;
+      const x = j % W;
+      const y = (j - x) / W;
+      n++;
+      if (y < (top.get(x) ?? Infinity)) top.set(x, y);
+      if (y + 1 > (bottom.get(x) ?? -1)) bottom.set(x, y + 1);
+      for (const k of [x > 0 ? j - 1 : -1, x < W - 1 ? j + 1 : -1, j - W, j + W])
+        if (k >= 0 && k < m.length && m[k] && !seen[k]) (seen[k] = 1), stack.push(k);
+    }
+    const xs = [...top.keys()].sort((a, b) => a - b);
+    const [x0, x1] = [xs[0], xs.at(-1)! + 1];
+    if (x1 - x0 < 3 || n < 6) continue;
+    // Runs of columns with the same top and bottom
+    type Run = { x0: number; x1: number; t: number[]; b: number[] };
+    let runs: Run[] = [];
+    for (const x of xs) {
+      const [t, b] = [top.get(x)!, bottom.get(x)!];
+      const p = runs.at(-1);
+      if (p && Math.abs(median(p.t) - t) <= 1.5 && Math.abs(median(p.b) - b) <= 1.5) p.t.push(t), p.b.push(b), (p.x1 = x + 1);
+      else runs.push({ x0: x, x1: x + 1, t: [t], b: [b] });
+    }
+    const wide = Math.max(...runs.map((q) => q.x1 - q.x0));
+    // The stem of an error bar hides a few columns; the soft edge of a bar is a column or two
+    const thin = (q: Run) => q.x1 - q.x0 <= Math.max(2, Math.min(8, wide * 0.3));
+    const near = (a: Run, b: Run) => Math.abs(median(a.t) - median(b.t)) <= 1.5 && Math.abs(median(a.b) - median(b.b)) <= 1.5;
+    // The cap of an error bar inside a bar hides the strip above it: ink, where a lower neighbour in a histogram has paper
+    const ink = (q: Run, from: number, to: number) => {
+      let n = 0;
+      let k = 0;
+      for (let y = Math.round(from); y < Math.round(to); y++)
+        for (let x = q.x0; x < q.x1; x++) {
+          const i = (y * W + x) * 4;
+          n++;
+          if (Math.min(img.data[i], img.data[i + 1], img.data[i + 2]) < 215) k++;
+        }
+      return n > 0 && k / n > 0.7;
+    };
+    for (let i = 1; i + 1 < runs.length; i++) {
+      const a = runs[i - 1];
+      const c = runs.slice(i + 1).find((q) => near(a, q));
+      const q = runs[i];
+      if (!c || c.x0 - a.x1 > (c.x1 - a.x0) * 0.7) continue;
+      const [t, b] = [median(q.t), median(q.b)];
+      const hidden = (t > median(a.t) + 1 && ink(q, median(a.t), t)) || (b < median(a.b) - 1 && ink(q, b, median(a.b)));
+      if (!hidden) continue;
+      a.x1 = q.x1;
+      runs.splice(i--, 1);
+    }
+    const solid = runs.filter((q) => !thin(q));
+    runs = [];
+    for (const q of solid) {
+      const p = runs.at(-1);
+      if (p && near(p, q) && q.x0 - p.x1 <= 8) p.t.push(...q.t), p.b.push(...q.b), (p.x1 = q.x1);
+      else runs.push(q);
+    }
+    if (!runs.length) continue;
+    runs[0].x0 = Math.min(runs[0].x0, runs[0].x0 - x0 <= 2 ? x0 : runs[0].x0);
+    if (x1 - runs.at(-1)!.x1 <= 2) runs.at(-1)!.x1 = x1;
+    // Neighbours of the same height in a histogram form one wide step: as many bars as the narrowest fits in
+    const unit = Math.min(...runs.map((q) => q.x1 - q.x0));
+    const bars = runs.flatMap((q) => {
+      const k = Math.round((q.x1 - q.x0) / unit);
+      const parts = runs.length > 1 && unit >= 4 && k > 1 && Math.abs((q.x1 - q.x0) / unit - k) <= 0.12 * k ? k : 1;
+      const w = (q.x1 - q.x0) / parts;
+      return Array.from({ length: parts }, (_, i): Bar => ({ x0: q.x0 + i * w, x1: q.x0 + (i + 1) * w, top: median(q.t), bottom: median(q.b) }));
+    });
+    const [t, b] = [Math.min(...top.values()), Math.max(...bottom.values())];
+    out.push({ bars, blob: { px: (x0 + x1) / 2, py: (t + b) / 2, area: n, x0, x1: x1 - 1, y0: t, y1: b - 1 } });
+  }
+  return out;
+}
+
+/** Where a bar really ends, to a fraction of a pixel; with an outline, in the middle of its line. `dir` −1 looks up from the top, 1 down from the bottom. */
+function sharpEnd(img: RGBA, hex: string, bar: Bar, dir: -1 | 1): number {
+  const at = dir < 0 ? bar.top : bar.bottom;
+  const inner = dir < 0 ? Math.round(at) : Math.round(at) - 1;
+  const rgb = (x: number, y: number): [number, number, number] => {
+    if (y < 0 || y >= img.height) return [255, 255, 255];
+    const i = (y * img.width + x) * 4;
+    const a = img.data[i + 3] / 255;
+    return [0, 1, 2].map((k) => img.data[i + k] * a + 255 * (1 - a)) as [number, number, number];
+  };
+  const dist = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const target = hexToRgb(hex);
+  const w = bar.x1 - bar.x0;
+  const ends: number[] = [];
+  const lines: number[] = [];
+  for (let k = 0; k < 9; k++) {
+    const x = Math.floor(bar.x0 + (w * (k + 1)) / 10);
+    const paper = rgb(x, inner + dir * 11);
+    const span = dist(target, paper);
+    if (span < 30) continue;
+    // Something dark and thin between the colour and the paper is an outline
+    let dark = 0;
+    let n = 0;
+    while (n < 11 && dist(rgb(x, inner + dir * (n + 1)), paper) > 25) {
+      const p = rgb(x, inner + dir * (n + 1));
+      if ((p[0] + p[1] + p[2]) / 3 < Math.min(110, (target[0] + target[1] + target[2]) / 3 - 25)) dark++;
+      n++;
+    }
+    if (n >= 11) continue;
+    if (dark) lines.push(n);
+    else {
+      // The share of each soft pixel that belongs to the bar
+      let share = 0;
+      for (let q = -2; q <= Math.max(2, n); q++) {
+        const p = rgb(x, inner + dir * q);
+        share += Math.max(0, Math.min(1, [0, 1, 2].reduce((s, i) => s + (p[i] - paper[i]) * (target[i] - paper[i]), 0) / span ** 2));
+      }
+      ends.push(inner + (dir < 0 ? 1 : 0) + dir * (share - 2));
+    }
+  }
+  if (lines.length > ends.length) return at + (dir * median(lines)) / 2;
+  if (ends.length >= 3) {
+    const e = median(ends);
+    if (Math.abs(e - at) <= 2) return e;
+  }
+  return at;
+}
+
+/**
+ * Read filled bars of one colour: the middle and the end of each. `zero` is the pixel where the bars start
+ * (a row for upright bars, a column for lying ones), when it is known from the calibration.
+ */
+export function findBars(img: RGBA, hex: string, tol: number, region?: Rect | null, opts: { orient?: 'auto' | 'v' | 'h'; zero?: { px: number; py: number } | null } = {}): BarResult {
+  const r = clampRect(img, region);
+  const flip = (q: Rect): Rect => ({ x: q.y, y: q.x, w: q.h, h: q.w });
+  let orient = opts.orient ?? 'auto';
+  if (orient === 'auto') {
+    // Bars stand on a common line: which side do most of them share?
+    const l = markerBlobs(img, hex, tol, r, 12, Infinity).filter((b) => b.x1 - b.x0 >= 2 || b.y1 - b.y0 >= 2);
+    const shared = (v: number[]) => Math.max(0, ...v.map((a) => v.filter((b) => Math.abs(a - b) <= 2).length));
+    const [v, h] = [Math.max(shared(l.map((b) => b.y1)), shared(l.map((b) => b.y0))), Math.max(shared(l.map((b) => b.x0)), shared(l.map((b) => b.x1)))];
+    const touch = (f: (b: Blob) => number, edge: number) => l.filter((b) => Math.abs(f(b) - edge) <= 6).length;
+    orient = h > v || (h === v && touch((b) => b.x0, r.x) > touch((b) => b.y1, r.y + r.h - 1)) ? 'h' : 'v';
+  }
+  const lying = orient === 'h';
+  // A lying bar turned over the diagonal of the image stands upright, hanging from the top when it grows to the right
+  const [pic, area, zero] = lying ? [transpose(img), flip(r), opts.zero?.px] : [img, r, opts.zero?.py];
+  const found = boxes(pic, hex, tol, area);
+  const all = found.flatMap((f) => f.bars);
+  const line = zero ?? commonLine(all, lying);
+  const points: BarResult['points'] = [];
+  const legend: BarResult['legend'] = [];
+  let floating = 0;
+  for (const { bars, blob } of found) {
+    const b: Blob = lying ? { ...blob, px: blob.py, py: blob.px, x0: blob.y0, x1: blob.y1, y0: blob.x0, y1: blob.x1 } : blob;
+    // The outline or the axis may hide a few pixels between a bar and its line
+    const stands = bars.some((q) => Math.min(Math.abs(q.top - line), Math.abs(q.bottom - line)) <= 6 || (q.top < line && q.bottom > line));
+    // Parts of stacked bars are all as wide as each other; the box of a legend is not
+    const alike = all.filter((q) => !bars.includes(q) && Math.abs(q.x1 - q.x0 - (bars[0].x1 - bars[0].x0)) <= 1.5).length;
+    // Past the outline of the box, if it has one
+    let edge = b.x1;
+    while (edge < b.x1 + 5 && edge + 1 < img.width && isDark(img, edge + 1, Math.round(b.py))) edge++;
+    if (!stands && !alike && labelledOnRight(img, { ...b, x1: edge })) {
+      legend.push({ px: b.px, py: b.py });
+      continue;
+    }
+    if (!stands) floating += bars.length;
+    for (const q of bars) {
+      const up = line - q.top >= q.bottom - line;
+      const end = sharpEnd(pic, hex, q, up ? -1 : 1);
+      const mid = (q.x0 + q.x1) / 2;
+      points.push(lying ? { px: end, py: mid } : { px: mid, py: end });
+    }
+  }
+  points.sort((a, b) => (lying ? a.py - b.py : a.px - b.px));
+  return { points, legend, orient, floating };
+}
+
+/** The edge most bars share: where they start. Without any, the lower (or left) side. */
+function commonLine(bars: Bar[], lying: boolean): number {
+  if (!bars.length) return 0;
+  const edges = [...bars.map((b) => (lying ? b.top : b.bottom)), ...bars.map((b) => (lying ? b.bottom : b.top))];
+  let best = edges[0];
+  let top = 0;
+  for (const e of edges) {
+    const n = edges.filter((f) => Math.abs(e - f) <= 2).length;
+    if (n > top) (top = n), (best = e);
+  }
+  return best;
+}
