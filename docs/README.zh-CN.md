@@ -2,7 +2,7 @@
 
 论文里只有曲线图，没有数据。Tracesmith 从图片里把数字读回来。免费，Mac 和 Windows 都能用。
 
-[**下载**](https://github.com/will21133/tracesmith/releases/latest) · [English](../README.md)
+[**在线使用**](https://will21133.github.io/tracesmith/online/?lang=zh) · [**下载**](https://github.com/will21133/tracesmith/releases/latest) · [English](../README.md)
 
 ![一张有两条曲线的图，按颜色选中橙色曲线，沿线找到 131 个点](images/demo-zh.gif)
 

@@ -12,6 +12,7 @@ import { Check, ColorInput, Confirm, Menu, NumberInput, Row, Section, Segmented,
 import { Stage, type AxisKey, type Tool } from './Stage.tsx';
 import { AIDialog, ExportDialog, savedToast } from './dialogs.tsx';
 import { imageFromFile, imagePixels } from './pixels.ts';
+import { DesktopLink, ONLINE } from './online.tsx';
 
 type Draft = Partial<Record<AxisKey, { px: number; py: number; value: number | null }>> & { xLog: boolean; yLog: boolean };
 
@@ -405,10 +406,10 @@ export function Editor({ id, onBack }: { id: string; onBack: () => void }) {
         </button>
         <span className="spacer" />
         <span className={`save-status ${status}`}>{status === 'saving' ? t('saving') : status === 'error' ? t('saveFailed') : t('saved')}</span>
-        <button type="button" className="tb-btn" onClick={() => setDialog('ai')}>
+        {ONLINE ? <DesktopLink app="tracesmith" className="tb-btn" size={15} /> : (<button type="button" className="tb-btn" onClick={() => setDialog('ai')}>
           <Plug size={15} />
           {t('connectAI')}
-        </button>
+        </button>)}
         <button type="button" className="tb-btn lang" onClick={() => setLang(getLang() === 'zh' ? 'en' : 'zh')} title={t('language')}>
           {lang === 'zh' ? 'EN' : '中文'}
         </button>

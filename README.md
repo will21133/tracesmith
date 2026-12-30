@@ -2,7 +2,7 @@
 
 The paper shows a curve but not the numbers. Tracesmith reads them back from the picture. Free, for Mac and Windows.
 
-[**Download**](https://github.com/will21133/tracesmith/releases/latest) · [中文](docs/README.zh-CN.md)
+[**Use it in the browser**](https://will21133.github.io/tracesmith/online/) · [**Download**](https://github.com/will21133/tracesmith/releases/latest) · [中文](docs/README.zh-CN.md)
 
 ![A chart with two curves, the orange one chosen by colour, 131 points found along it](docs/images/demo.gif)
 
