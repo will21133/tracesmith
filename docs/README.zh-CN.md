@@ -1,6 +1,6 @@
 # Tracesmith：从图表图片里取数据
 
-论文里只有曲线图，没有数据。Tracesmith 从图片里把数字读回来。免费，Mac 和 Windows 都能用。
+论文里只有曲线图，没有数据。Tracesmith 从图片里把数字读回来。免费，打开网页就能用，也有 Mac、Windows 和 Linux 版。
 
 [**在线使用**](https://will21133.github.io/tracesmith/online/?lang=zh) · [**下载**](https://github.com/will21133/tracesmith/releases/latest) · [English](../README.md)
 

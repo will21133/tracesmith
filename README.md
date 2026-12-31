@@ -1,6 +1,6 @@
 # Tracesmith: read data back from a chart image
 
-The paper shows a curve but not the numbers. Tracesmith reads them back from the picture. Free, for Mac and Windows.
+The paper shows a curve but not the numbers. Tracesmith reads them back from the picture. Free, in the browser or on Mac, Windows and Linux.
 
 [**Use it in the browser**](https://will21133.github.io/tracesmith/online/) · [**Download**](https://github.com/will21133/tracesmith/releases/latest) · [中文](docs/README.zh-CN.md)
 
